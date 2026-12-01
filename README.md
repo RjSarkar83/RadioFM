@@ -4,11 +4,10 @@ Live Indian & Bengali FM radio stations from the original `RadioFM.html`, upgrad
 
 ## Day / Night Mode
 
-- Toggle: sun/moon button on the top-right corner of the device card.
-- **Night (default):** original dark "FM device" look — untouched.
-- **Day:** iPhone minimal UI — iOS system grouped background (`#f2f2f7`), white cards, hairline borders, no bevels/scanlines, SF-style spacing. Same accent red.
-- Choice persists via `localStorage` (`iradio.theme`) and defaults to the system `prefers-color-scheme`.
-- `theme-color` meta and Apple status-bar style update automatically with the theme.
+- **Auto mode (default):** theme khud time ke hisab se badalta hai — **6 AM se 7 PM tak Day mode, 7 PM se 6 AM tak Night mode**. Kisi button dabane ki zaroorat nahi; app chalte-chalte bhi boundary cross hote hi switch ho jata hai (har minute + app dobara khulne pe).
+- Toggle: top-right circular button. Tap karne pe cycle hota hai: **Auto 🕐 → Day ☀️ → Night 🌙 → Auto**. Har tap pe toast se confirm hota hai.
+- Manual choice (Day/Night) `localStorage` me save hota hai; Auto bhi yaad rehta hai.
+- `theme-color` meta aur Apple status-bar style bhi theme ke saath update hote hain.
 
 ## Cross-device & OS support
 
@@ -21,7 +20,7 @@ Live Indian & Bengali FM radio stations from the original `RadioFM.html`, upgrad
 | Short / landscape screens | Antenna auto-hides (≤620px height), compact EQ + station list, page scrolls safely |
 | Tiny phones | Down to 280px width (Fold closed) — no horizontal overflow |
 | Motion sensitivity | `prefers-reduced-motion` respected globally |
-| Theme default | Follows system `prefers-color-scheme`, manual toggle persists |
+| Theme default | **Auto — time-based** (6 AM–7 PM day); manual toggle cycles Auto → Day → Night, persists |
 
 Verified with headless Chromium on: 280×653 (Fold), 320×568 (iPhone SE), 360×800 (Galaxy S20), 393×852 (iPhone 15), 740×360 (landscape), 768×1024 & 1024×768 (iPad), 1440×900 (desktop) — **zero horizontal overflow, zero console errors** on every viewport.
 

@@ -4,7 +4,7 @@
  *  - Radio Browser API (station list): network-first, cache fallback offline
  *  - Live audio streams (m3u8/mp3/…): network ONLY, never cached (live + large)
  */
-const VERSION = 'v4';
+const VERSION = 'v5';
 const SHELL_CACHE = 'iradio-shell-' + VERSION;
 const DATA_CACHE = 'iradio-data-' + VERSION;
 const KEEP = [SHELL_CACHE, DATA_CACHE];
