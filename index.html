@@ -5,20 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <script>
     /* Theme boot — runs before CSS to avoid flash of wrong theme.
-       Modes: 'auto' (time-based, default) | 'light' | 'dark' */
+       Theme is ALWAYS time-based (6 AM–7 PM day). A manual tap is only a
+       temporary lock that expires at the next boundary (6 AM or 7 PM). */
     (function () {
       function autoTheme() {
         var h = new Date().getHours();
         return (h >= 6 && h < 19) ? 'light' : 'dark'; // 6 AM – 6:59 PM = day
       }
-      var mode = 'auto';
-      try {
-        var saved = localStorage.getItem('iradio.theme');
-        if (saved === 'light' || saved === 'dark' || saved === 'auto') mode = saved;
-      } catch (e) { /* private mode */ }
-      var resolved = mode === 'auto' ? autoTheme() : mode;
-      document.documentElement.setAttribute('data-theme', resolved);
-      document.documentElement.setAttribute('data-theme-mode', mode);
+      function lockTheme() {
+        try {
+          var raw = localStorage.getItem('iradio.lock');
+          if (!raw) return null;
+          var l = JSON.parse(raw);
+          if (!l || (l.theme !== 'light' && l.theme !== 'dark') || typeof l.until !== 'number') return null;
+          if (Date.now() >= l.until) { localStorage.removeItem('iradio.lock'); return null; }
+          return l.theme;
+        } catch (e) { return null; }
+      }
+      localStorage.removeItem('iradio.theme'); // drop legacy key
+      document.documentElement.setAttribute('data-theme', lockTheme() || autoTheme());
     })();
   </script>
   <meta name="theme-color" id="metaThemeColor" content="#07080c" />
@@ -157,10 +162,9 @@
     .theme-toggle:hover { background: rgba(255,255,255,.10); transform: scale(1.1); }
     .theme-toggle:active { transform: scale(.92); }
     .theme-toggle svg { width: 17px; height: 17px; }
-    .ti-sun, .ti-moon, .ti-auto { display: none; }
-    [data-theme-mode="light"] .ti-sun { display: block; }
-    [data-theme-mode="dark"]  .ti-moon { display: block; }
-    [data-theme-mode="auto"]  .ti-auto { display: block; }
+    .ti-sun, .ti-moon { display: none; }
+    [data-theme="dark"]  .ti-sun { display: block; }  /* tap → day */
+    [data-theme="light"] .ti-moon { display: block; } /* tap → night */
 
     /* ── DISPLAY ── */
     .display {
@@ -710,17 +714,13 @@
     <div class="antenna" aria-hidden="true"></div>
     <div class="status-dot" id="statusDot"></div>
 
-    <button class="theme-toggle" id="themeToggle" aria-label="Theme: auto — tap to change" title="Theme: Auto / Day / Night">
+    <button class="theme-toggle" id="themeToggle" aria-label="Switch to day/night" title="Day / Night (auto by time)">
       <svg class="ti-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="12" cy="12" r="4.2"/>
         <path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/>
       </svg>
       <svg class="ti-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M20.4 13.2A8.5 8.5 0 0 1 10.8 3.6a8.5 8.5 0 1 0 9.6 9.6z"/>
-      </svg>
-      <svg class="ti-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="8.5"/>
-        <path d="M12 7.5V12l3 2"/>
       </svg>
     </button>
 
@@ -818,49 +818,63 @@
     let isPlaying = false;
     let isLoading = false;
 
-    // ── Theme: 'auto' (time-based, default) | 'light' | 'dark'
+    // ── Theme: ALWAYS time-based (6 AM–7 PM day).
+    //    Manual tap = temporary lock, expires at the next boundary (6 AM / 7 PM),
+    //    then the theme returns to automatic.
     function autoTheme() {
       const h = new Date().getHours();
-      return (h >= 6 && h < 19) ? 'light' : 'dark'; // 6 AM – 6:59 PM = day
+      return (h >= 6 && h < 19) ? 'light' : 'dark';
     }
-    function currentMode() {
-      const m = document.documentElement.getAttribute('data-theme-mode');
-      return (m === 'light' || m === 'dark' || m === 'auto') ? m : 'auto';
+    function revertBoundary(theme, from) {
+      // Next moment when the automatic theme becomes this theme anyway is a no-op;
+      // we want the moment it flips BACK to automatic — i.e. when autoTheme()
+      // would differ from the manual choice.
+      const d = new Date(from);
+      d.setHours(theme === 'light' ? 19 : 6, 0, 0, 0); // manual day → revert 7 PM; manual night → revert 6 AM
+      if (d.getTime() <= from) d.setDate(d.getDate() + 1);
+      return d.getTime();
     }
-    function resolveMode(mode) { return mode === 'auto' ? autoTheme() : mode; }
-    const MODE_ORDER = ['auto', 'light', 'dark'];
-    const MODE_TOAST = {
-      auto:  '🌓 Theme: Auto — day 6 AM to 7 PM, night 7 PM to 6 AM',
-      light: '☀️ Day mode (manual) — tap again for night',
-      dark:  '🌙 Night mode (manual) — tap again for auto'
-    };
-    const MODE_ARIA = {
-      auto:  'Theme: auto (time-based) — tap for day mode',
-      light: 'Theme: day — tap for night mode',
-      dark:  'Theme: night — tap for auto mode'
-    };
-    function applyMode(mode, announce) {
-      const resolved = resolveMode(mode);
-      document.documentElement.setAttribute('data-theme', resolved);
-      document.documentElement.setAttribute('data-theme-mode', mode);
-      try { localStorage.setItem('iradio.theme', mode); } catch (e) { /* private mode */ }
-      if (metaThemeColor) metaThemeColor.setAttribute('content', resolved === 'light' ? '#f2f2f7' : '#07080c');
-      if (metaAppleStatus) metaAppleStatus.setAttribute('content', resolved === 'light' ? 'default' : 'black-translucent');
-      themeToggle.setAttribute('aria-label', MODE_ARIA[mode]);
-      if (announce) toast(MODE_TOAST[mode]);
+    function boundaryLabel(ms) { return new Date(ms).getHours() === 6 ? '6 AM' : '7 PM'; }
+    function getLock() {
+      try {
+        const raw = localStorage.getItem('iradio.lock');
+        if (!raw) return null;
+        const l = JSON.parse(raw);
+        if (!l || (l.theme !== 'light' && l.theme !== 'dark') || typeof l.until !== 'number') {
+          localStorage.removeItem('iradio.lock');
+          return null;
+        }
+        if (Date.now() >= l.until) { localStorage.removeItem('iradio.lock'); return null; }
+        return l;
+      } catch (e) { return null; }
+    }
+    function resolveTheme() {
+      const l = getLock();
+      return l ? l.theme : autoTheme();
+    }
+    function applyTheme(announce, manualUntil) {
+      const t = resolveTheme();
+      document.documentElement.setAttribute('data-theme', t);
+      if (metaThemeColor) metaThemeColor.setAttribute('content', t === 'light' ? '#f2f2f7' : '#07080c');
+      if (metaAppleStatus) metaAppleStatus.setAttribute('content', t === 'light' ? 'default' : 'black-translucent');
+      themeToggle.setAttribute('aria-label', t === 'light' ? 'Switch to night mode' : 'Switch to day mode');
+      if (announce) {
+        toast(t === 'light'
+          ? `☀️ Day mode · back to night at ${boundaryLabel(manualUntil)}`
+          : `🌙 Night mode · back to day at ${boundaryLabel(manualUntil)}`);
+      }
     }
     themeToggle.addEventListener('click', () => {
-      const next = MODE_ORDER[(MODE_ORDER.indexOf(currentMode()) + 1) % MODE_ORDER.length];
-      applyMode(next, true);
+      const next = resolveTheme() === 'light' ? 'dark' : 'light';
+      const until = revertBoundary(next, Date.now());
+      try { localStorage.setItem('iradio.lock', JSON.stringify({ theme: next, until })); } catch (e) { /* private mode */ }
+      applyTheme(true, until);
     });
-    applyMode(currentMode(), false); // sync meta tags + aria on load
-    // Live auto-switch: re-resolve every minute and whenever the app regains focus
-    setInterval(() => {
-      if (currentMode() === 'auto') applyMode('auto', false);
-    }, 60 * 1000);
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && currentMode() === 'auto') applyMode('auto', false);
-    });
+    applyTheme(false); // sync meta tags + aria on load
+    // Re-resolve every minute and whenever the app regains focus —
+    // this is what makes the theme flip automatically at 6 AM / 7 PM.
+    setInterval(() => applyTheme(false), 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) applyTheme(false); });
 
     // ── Media Session (lock-screen / notification & media-key controls)
     const hasMediaSession = 'mediaSession' in navigator;
@@ -1281,5 +1295,5 @@
     updateOnlineStatus();
     fetchStations();
   </script>
-</body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6304a01a9a4ecdc',t:'MTc5NjEwOTIwNA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6304a01a9a4ecdc',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
